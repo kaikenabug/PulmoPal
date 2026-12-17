@@ -8,9 +8,6 @@ from PIL import Image
 import io
 from datetime import datetime
 
-# ==========================================
-# KONFIGURASI HALAMAN (DESKTOP WIDE)
-# ==========================================
 st.set_page_config(
     page_title="PulmoPal Desktop - Bantu Rapikan Garis Paru-paru",
     page_icon="🫁",
@@ -18,9 +15,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# ==========================================
-# CUSTOM CSS (DESKTOP WIDESCREEN - SOFT BLUE & NAVY)
-# ==========================================
 st.markdown("""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -167,9 +161,6 @@ st.markdown("""
         background-color: #1D3566 !important;
     }
 
-    /* ==========================================
-       PILL TABS BULAT & LEGA (ANTI KEPOTONG)
-       ========================================== */
     div[data-testid="stTabs"] > div > div[role="tablist"] {
         background: #FFFFFF !important;
         padding: 8px 10px !important;
@@ -286,9 +277,6 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# MASKOT SVG
-# ==========================================
 def get_mascot_svg():
     return """
     <svg width="115" height="105" viewBox="0 0 140 130" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -317,9 +305,6 @@ def get_mascot_svg():
     </svg>
     """
 
-# ==========================================
-# FUNGSI ALGORITMA CONVEX HULL (DNC)
-# ==========================================
 def preprocessing_array(img_gray, mask_gray, size=(512, 512)):
     img = cv2.resize(img_gray, size, interpolation=cv2.INTER_AREA)
     mask = cv2.resize(mask_gray, size, interpolation=cv2.INTER_NEAREST)
@@ -521,9 +506,6 @@ def gambar_titik_hull(ax, base_img, semua_hull, judul):
 def load_grayscale(uploaded_file):
     return np.array(Image.open(uploaded_file).convert("L"))
 
-# ==========================================
-# STATE UNTUK STATISTIK HERO CARD
-# ==========================================
 if "last_dice" not in st.session_state:
     st.session_state.last_dice = "--%"
 if "last_iou" not in st.session_state:
@@ -531,9 +513,6 @@ if "last_iou" not in st.session_state:
 if "last_msg" not in st.session_state:
     st.session_state.last_msg = "Halo! Punya foto Rontgen dada? Yuk aku bantu rapikan batas area paru-parunya! 🫁"
 
-# ==========================================
-# TOP HEADER BAR
-# ==========================================
 today_str = datetime.now().strftime("%d %B %Y")
 st.markdown(f"""
 <div class="top-header">
@@ -545,9 +524,6 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# LAYOUT DESKTOP 2 KOLOM
-# ==========================================
 col_left, col_right = st.columns([1, 2.35], gap="large")
 
 with col_left:
