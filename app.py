@@ -9,7 +9,7 @@ import io
 from datetime import datetime
 
 st.set_page_config(
-    page_title="SiParu Desktop - Bantu Rapikan Garis Paru-paru",
+    page_title="PulmoPal Desktop - Bantu Rapikan Garis Paru-paru",
     page_icon="🫁",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -161,6 +161,9 @@ st.markdown("""
         background-color: #1D3566 !important;
     }
 
+    /* ==========================================
+       PILL TABS BULAT & LEGA (ANTI KEPOTONG)
+       ========================================== */
     div[data-testid="stTabs"] > div > div[role="tablist"] {
         background: #FFFFFF !important;
         padding: 8px 10px !important;
@@ -314,6 +317,37 @@ def preprocessing_array(img_gray, mask_gray, size=(512, 512)):
     _, mask = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
     return img, mask
 
+def buat_mask_otomatis(img_gray, size=(512, 512)):
+    """Membuat masker paru-paru awal otomatis dari citra CXR mentah."""
+    img = cv2.resize(img_gray, size, interpolation=cv2.INTER_AREA)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    img_prep = clahe.apply(img)
+    img_prep = cv2.normalize(img_prep, None, 0, 255, cv2.NORM_MINMAX)
+    blur = cv2.GaussianBlur(img_prep, (7, 7), 0)
+
+    # Paru-paru pada CXR cenderung lebih gelap -> invert Otsu threshold
+    _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+
+    # Buang area putih di tepi gambar (background luar badan)
+    h, w = thresh.shape
+    mask_ff = np.zeros((h + 2, w + 2), np.uint8)
+    for x in range(w):
+        if thresh[0, x] == 255:
+            cv2.floodFill(thresh, mask_ff, (x, 0), 0)
+        if thresh[h - 1, x] == 255:
+            cv2.floodFill(thresh, mask_ff, (x, h - 1), 0)
+    for y in range(h):
+        if thresh[y, 0] == 255:
+            cv2.floodFill(thresh, mask_ff, (0, y), 0)
+        if thresh[y, w - 1] == 255:
+            cv2.floodFill(thresh, mask_ff, (w - 1, y), 0)
+
+    # Rapikan noise & lubang kecil di dalam paru-paru
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    clean = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel, iterations=1)
+    clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, kernel, iterations=2)
+    return img_prep, clean
+
 def pisah_paru(mask_biner):
     num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(mask_biner)
     komponen = []
@@ -451,12 +485,12 @@ def hitung_dice_iou(pred_mask, gt_mask):
     iou = inter / (union + 1e-7)
     return dice, iou
 
-def buat_kesimpulan_otomatis(dice, iou, waktu_ms):
+def buat_kesimpulan_otomatis(dice, iou, waktu_ms, mode_label="Auto-Masking"):
     if dice >= 0.90:
         status = "Sangat Baik (Presisi Tinggi)"
         bg, fg = "#DCFCE7", "#166534"
         ringkas = (
-            f"Garis pembentuk area paru-paru berhasil mengikuti masker awal dengan sangat rapat "
+            f"Garis pembentuk area paru-paru berhasil mengikuti masker ({mode_label}) dengan sangat rapat "
             f"(<b>Dice {dice*100:.1f}%</b>, <b>IoU {iou*100:.1f}%</b>) hanya dalam <b>{waktu_ms:.1f} ms</b>. "
             f"Hasil ini sudah siap dipakai untuk tahap analisis lanjutan tanpa perlu banyak koreksi manual."
         )
@@ -464,7 +498,7 @@ def buat_kesimpulan_otomatis(dice, iou, waktu_ms):
         status = "Baik (Cukup Akurat)"
         bg, fg = "#DBEAFE", "#1E40AF"
         ringkas = (
-            f"Pemetaan area paru-paru tergolong baik (<b>Dice {dice*100:.1f}%</b>, <b>IoU {iou*100:.1f}%</b>) "
+            f"Pemetaan area paru-paru ({mode_label}) tergolong baik (<b>Dice {dice*100:.1f}%</b>, <b>IoU {iou*100:.1f}%</b>) "
             f"dalam <b>{waktu_ms:.1f} ms</b>. Jika bagian lekukan bawah masih terasa kurang pas, coba geser "
             f"slider <b>Batas Area / Kerapatan Titik</b> di panel kiri."
         )
@@ -472,9 +506,9 @@ def buat_kesimpulan_otomatis(dice, iou, waktu_ms):
         status = "Perlu Disesuaikan"
         bg, fg = "#FEF3C7", "#92400E"
         ringkas = (
-            f"Kecocokan area saat ini masih di angka <b>Dice {dice*100:.1f}%</b> & <b>IoU {iou*100:.1f}%</b> "
-            f"({waktu_ms:.1f} ms). Kemungkinan bentuk masker awal memiliki lekukan tajam atau terpotong—coba "
-            f"beralih ke metode <b>Ikuti Kontur Asli (approxPolyDP)</b> atau kecilkan nilai step/epsilon."
+            f"Kecocokan area saat ini ({mode_label}) berada di angka <b>Dice {dice*100:.1f}%</b> & <b>IoU {iou*100:.1f}%</b> "
+            f"({waktu_ms:.1f} ms). Jika foto Rontgen agak gelap atau miring, coba beralih ke metode "
+            f"<b>Ikuti Kontur Asli (approxPolyDP)</b> atau kecilkan nilai step/epsilon."
         )
     return f"""
     <div class="conclusion-box">
@@ -488,7 +522,7 @@ def buat_kesimpulan_otomatis(dice, iou, waktu_ms):
             <div class="usecase-item"><b>🧹 Rapikan Dataset</b><br>Menyempurnakan batas masker yang berlubang atau bergerigi sebelum pelatihan model.</div>
         </div>
         <div style="font-size:0.75rem; color:#6B7280; margin-top:10px;">
-            <i>Catatan: SiParu adalah alat bantu riset dan pemetaan visual citra, bukan pengganti diagnosis dokter.</i>
+            <i>Catatan: PulmoPal adalah alat bantu riset dan pemetaan visual citra, bukan pengganti diagnosis dokter.</i>
         </div>
     </div>
     """
@@ -511,16 +545,16 @@ if "last_dice" not in st.session_state:
 if "last_iou" not in st.session_state:
     st.session_state.last_iou = "--%"
 if "last_msg" not in st.session_state:
-    st.session_state.last_msg = "Halo! Punya foto Rontgen dada? Yuk aku bantu rapikan batas area paru-parunya! 🫁"
+    st.session_state.last_msg = "Halo! Cukup upload 1 foto Rontgen dada, biar aku yang buatkan garis paru-parunya otomatis! 🫁"
 
 today_str = datetime.now().strftime("%d %B %Y")
 st.markdown(f"""
 <div class="top-header">
     <div>
-        <p class="greeting-title">SiParu — Bantu Rapikan Garis Paru-paru</p>
+        <p class="greeting-title">PulmoPal — Bantu Rapikan Garis Paru-paru</p>
         <p class="greeting-date">Dashboard pemetaan otomatis area paru-paru pada foto Rontgen Dada (CXR) • {today_str}</p>
     </div>
-    <div class="badge-pill">⚡ Convex Hull DnC</div>
+    <div class="badge-pill">⚡ Auto-Mask + Convex Hull DnC</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -576,22 +610,33 @@ with col_right:
     with tab1:
         st.markdown("""
         <div class="guide-bar">
-            <div class="guide-item"><b>1️⃣ Upload Foto</b><br>Masukkan CXR & Masker hitam-putih.</div>
+            <div class="guide-item"><b>1️⃣ Upload 1 Foto</b><br>Cukup masukkan foto Rontgen dada (CXR).</div>
             <div class="guide-item"><b>2️⃣ Atur Gaya Garis</b><br>Pilih metode di panel sebelah kiri.</div>
-            <div class="guide-item"><b>3️⃣ Lihat Kesimpulan</b><br>Cek hasil, manfaat, & unduh gambarnya.</div>
+            <div class="guide-item"><b>3️⃣ Lihat Kesimpulan</b><br>Masker dibuat otomatis & hasil siap diunduh.</div>
         </div>
         """, unsafe_allow_html=True)
 
         with st.container(border=True):
-            st.markdown('<div class="section-title">Upload Foto Rontgen & Masker</div>', unsafe_allow_html=True)
-            u1, u2 = st.columns(2, gap="medium")
-            with u1:
-                img_file = st.file_uploader("1. Foto Rontgen Dada (CXR)", type=["png", "jpg", "jpeg"], key="single_img")
-            with u2:
-                mask_file = st.file_uploader("2. Masker Area Paru (Hitam-Putih)", type=["png", "jpg", "jpeg"], key="single_mask")
+            st.markdown('<div class="section-title">Upload Foto Rontgen Dada (CXR)</div>', unsafe_allow_html=True)
+            img_file = st.file_uploader(
+                "Cukup upload 1 foto Rontgen dada (.png / .jpg) — masker paru akan dibuat otomatis!",
+                type=["png", "jpg", "jpeg"],
+                key="single_img"
+            )
+            punya_mask = st.checkbox("Saya punya Masker Pembanding (Ground Truth) untuk uji Dice/IoU", value=False)
+            mask_file = None
+            if punya_mask:
+                mask_file = st.file_uploader("Upload Masker Pembanding (Opsional)", type=["png", "jpg", "jpeg"], key="single_mask")
 
-        if img_file and mask_file:
-            img_prep, mask_awal = preprocessing_array(load_grayscale(img_file), load_grayscale(mask_file))
+        if img_file:
+            img_gray = load_grayscale(img_file)
+            if mask_file is not None:
+                img_prep, mask_awal = preprocessing_array(img_gray, load_grayscale(mask_file))
+                mode_label = "Evaluasi vs Masker Pembanding"
+            else:
+                img_prep, mask_awal = buat_mask_otomatis(img_gray)
+                mode_label = "Auto-Masking Otomatis"
+
             t0 = time.perf_counter()
             paru_list = pisah_paru(mask_awal)
             mask_hull = np.zeros_like(mask_awal)
@@ -614,19 +659,19 @@ with col_right:
             st.session_state.last_msg = f"Selesai dalam {waktu_ms:.1f} ms! Cek kesimpulannya di bawah ya ✨"
 
             with st.container(border=True):
-                st.markdown('<div class="section-title">Hasil Pemetaan (Tampilan Lebar)</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="section-title">Hasil Pemetaan • {mode_label}</div>', unsafe_allow_html=True)
                 fig, ax = plt.subplots(1, 3, figsize=(15, 5.2))
                 fig.patch.set_facecolor("#FFFFFF")
                 gambar_titik_hull(ax[0], img_prep, semua_hull, "1. Foto Asli + Garis Bantu")
                 ax[1].imshow(mask_awal, cmap="gray")
-                ax[1].set_title("2. Masker Awal", fontsize=11, fontweight="bold", color="#0B152B", pad=10)
+                judul_mask = "2. Masker Pembanding" if mask_file is not None else "2. Masker Otomatis"
+                ax[1].set_title(judul_mask, fontsize=11, fontweight="bold", color="#0B152B", pad=10)
                 ax[1].axis("off")
                 gambar_titik_hull(ax[2], mask_hull, semua_hull, f"3. Hasil Akhir (Convex Hull)\n{waktu_ms:.1f} ms")
                 plt.tight_layout()
                 st.pyplot(fig, use_container_width=True)
 
-                # Kesimpulan Otomatis + Manfaat Pemetaan
-                st.markdown(buat_kesimpulan_otomatis(dice, iou, waktu_ms), unsafe_allow_html=True)
+                st.markdown(buat_kesimpulan_otomatis(dice, iou, waktu_ms, mode_label), unsafe_allow_html=True)
 
                 buf = io.BytesIO()
                 fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
@@ -638,27 +683,37 @@ with col_right:
                 )
                 plt.close(fig)
         else:
-            st.info("Upload **Foto Rontgen Dada (CXR)** dan **Masker Area Paru** di atas untuk melihat hasil beserta kesimpulannya.")
+            st.info("Upload **1 foto Rontgen dada (CXR)** di atas untuk langsung melihat hasil pemetaan otomatis beserta kesimpulannya.")
 
     with tab2:
         with st.container(border=True):
-            st.markdown('<div class="section-title">Masukkan Banyak Foto Sekaligus (Nama File Harus Sama)</div>', unsafe_allow_html=True)
-            b1, b2 = st.columns(2, gap="medium")
-            with b1:
-                batch_imgs = st.file_uploader("Kumpulan Foto Rontgen (CXR)", type=["png", "jpg", "jpeg"], accept_multiple_files=True, key="batch_img")
-            with b2:
-                batch_masks = st.file_uploader("Kumpulan Masker Area Paru", type=["png", "jpg", "jpeg"], accept_multiple_files=True, key="batch_mask")
+            st.markdown('<div class="section-title">Masukkan Banyak Foto Rontgen Sekaligus</div>', unsafe_allow_html=True)
+            batch_imgs = st.file_uploader(
+                "Upload Kumpulan Foto Rontgen (CXR) — masker akan dibuat otomatis untuk setiap foto",
+                type=["png", "jpg", "jpeg"],
+                accept_multiple_files=True,
+                key="batch_img"
+            )
+            punya_batch_mask = st.checkbox("Saya juga punya Kumpulan Masker Pembanding (opsional, nama file harus sama)", value=False)
+            batch_masks = []
+            if punya_batch_mask:
+                batch_masks = st.file_uploader("Upload Kumpulan Masker Pembanding", type=["png", "jpg", "jpeg"], accept_multiple_files=True, key="batch_mask")
 
-        if batch_imgs and batch_masks:
+        if batch_imgs:
             if st.button("🚀 Proses Semua Foto"):
-                mask_dict = {f.name: f for f in batch_masks}
+                mask_dict = {f.name: f for f in batch_masks} if batch_masks else {}
                 rekap = []
                 progress = st.progress(0)
 
                 for idx, img_f in enumerate(batch_imgs):
-                    if img_f.name not in mask_dict:
-                        continue
-                    img_prep, mask_awal = preprocessing_array(load_grayscale(img_f), load_grayscale(mask_dict[img_f.name]))
+                    img_gray = load_grayscale(img_f)
+                    if img_f.name in mask_dict:
+                        img_prep, mask_awal = preprocessing_array(img_gray, load_grayscale(mask_dict[img_f.name]))
+                        mode_item = "vs Masker"
+                    else:
+                        img_prep, mask_awal = buat_mask_otomatis(img_gray)
+                        mode_item = "Auto-Mask"
+
                     t0 = time.perf_counter()
                     paru_list = pisah_paru(mask_awal)
                     mask_hull = np.zeros_like(mask_awal)
@@ -675,6 +730,7 @@ with col_right:
 
                     rekap.append({
                         "Nama File": img_f.name,
+                        "Mode": mode_item,
                         "Kecocokan (Dice)": round(dice, 4),
                         "Akurasi Area (IoU)": round(iou, 4),
                         "Waktu (ms)": round(waktu_ms, 3)
@@ -693,7 +749,7 @@ with col_right:
                     with st.container(border=True):
                         st.markdown('<div class="section-title">Rekap Hasil Batch</div>', unsafe_allow_html=True)
                         st.dataframe(df, use_container_width=True)
-                        st.markdown(buat_kesimpulan_otomatis(avg_dice, avg_iou, avg_ms), unsafe_allow_html=True)
+                        st.markdown(buat_kesimpulan_otomatis(avg_dice, avg_iou, avg_ms, "Batch"), unsafe_allow_html=True)
                         csv = df.to_csv(index=False).encode("utf-8")
                         st.download_button(
                             label="📥 Download Rekap Tabel (CSV)",
@@ -701,5 +757,3 @@ with col_right:
                             file_name="hasil_segmentasi.csv",
                             mime="text/csv"
                         )
-                else:
-                    st.warning("Tidak ada pasangan nama file foto & masker yang cocok.")
