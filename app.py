@@ -9,7 +9,7 @@ import io
 from datetime import datetime
 
 st.set_page_config(
-    page_title="PulmoPal Desktop - Bantu Rapikan Garis Paru-paru",
+    page_title="SiParu Desktop - Bantu Rapikan Garis Paru-paru",
     page_icon="🫁",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -522,7 +522,7 @@ def buat_kesimpulan_otomatis(dice, iou, waktu_ms, mode_label="Auto-Masking"):
             <div class="usecase-item"><b>🧹 Rapikan Dataset</b><br>Menyempurnakan batas masker yang berlubang atau bergerigi sebelum pelatihan model.</div>
         </div>
         <div style="font-size:0.75rem; color:#6B7280; margin-top:10px;">
-            <i>Catatan: PulmoPal adalah alat bantu riset dan pemetaan visual citra, bukan pengganti diagnosis dokter.</i>
+            <i>Catatan: SiParu adalah alat bantu riset dan pemetaan visual citra, bukan pengganti diagnosis dokter.</i>
         </div>
     </div>
     """
@@ -551,7 +551,7 @@ today_str = datetime.now().strftime("%d %B %Y")
 st.markdown(f"""
 <div class="top-header">
     <div>
-        <p class="greeting-title">PulmoPal — Bantu Rapikan Garis Paru-paru</p>
+        <p class="greeting-title">SiParu — Bantu Rapikan Garis Paru-paru</p>
         <p class="greeting-date">Dashboard pemetaan otomatis area paru-paru pada foto Rontgen Dada (CXR) • {today_str}</p>
     </div>
     <div class="badge-pill">⚡ Auto-Mask + Convex Hull DnC</div>
